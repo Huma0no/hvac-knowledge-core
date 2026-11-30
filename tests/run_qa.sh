@@ -12,6 +12,7 @@ cleanup() {
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
+  rm -rf /tmp/test_manual.pdf "$ROOT_DIR/pipeline/artifacts/test_manual"
 }
 trap cleanup EXIT
 
@@ -60,6 +61,7 @@ check_http() {
 echo "=== 1. Line Count Checks ==="
 check_lines "pipeline/ingest_json.py" 200
 check_lines "pipeline/extract_video.py" 180
+check_lines "pipeline/extract_pdf.py" 160
 check_lines "pipeline/consolidate.py" 180
 check_lines "api/server.js" 150
 
@@ -69,6 +71,40 @@ else
   echo "FAIL: pipeline/consolidate.py --help failed"
   FAILURES=$((FAILURES + 1))
 fi
+
+echo "=== 1b. PDF Extractor Smoke Check ==="
+if .venv/bin/python3 - <<'PY' && .venv/bin/python3 pipeline/extract_pdf.py /tmp/test_manual.pdf >/dev/null && .venv/bin/python3 - <<'PY'; then
+from pathlib import Path
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+writer = PdfWriter()
+p1 = writer.add_blank_page(width=612, height=792)
+font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+p1[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): writer._add_object(font)})})
+stream = DecodedStreamObject()
+stream.set_data(b'BT /F1 12 Tf 72 720 Td (24VAC ContactorCoil test procedure and resistance check.) Tj ET')
+p1[NameObject('/Contents')] = writer._add_object(stream)
+writer.add_blank_page(width=612, height=792)
+with Path('/tmp/test_manual.pdf').open('wb') as f:
+    writer.write(f)
+PY
+import json
+from pathlib import Path
+
+data = json.loads(Path('pipeline/artifacts/test_manual/raw_extraction.json').read_text(encoding='utf-8'))
+assert data['video_id'] == 'test_manual'
+assert data['source_url'] == 'test_manual.pdf'
+assert len(data['full_transcript']) == 1 and data['full_transcript'][0]['start'] == 'p. 1'
+assert len(data['visual_triggers']) == 1 and data['visual_triggers'][0]['timestamp'] == 'p. 2'
+assert data['visual_triggers'][0]['frame_path'] is None
+PY
+  echo "PASS: pipeline/extract_pdf.py generated valid raw_extraction.json (1 transcript, 1 visual trigger)"
+else
+  echo "FAIL: pipeline/extract_pdf.py QA check failed"
+  FAILURES=$((FAILURES + 1))
+fi
+rm -rf /tmp/test_manual.pdf "$ROOT_DIR/pipeline/artifacts/test_manual"
 
 echo "=== 2. Starting API Server on Port 3001 ==="
 PORT=3001 node api/server.js >/tmp/hvac_qa_server.log 2>&1 &

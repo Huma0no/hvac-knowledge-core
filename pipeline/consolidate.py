@@ -1,6 +1,6 @@
 # pipeline/consolidate.py
 # Local LLM consolidation script using Ollama and Python stdlib only.
-# Strictly adheres to AGENTS.md (< 180 lines, fail-fast validation, English-only).
+# Strictly adheres to AGENTS.md (< 200 lines, fail-fast validation, English-only).
 
 import argparse
 import json
@@ -15,22 +15,48 @@ PROMPT_PATH = BASE_DIR / "pipeline" / "prompts" / "extractor_system_prompt.txt"
 ARTIFACTS_DIR = BASE_DIR / "pipeline" / "artifacts"
 _RAW_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 OLLAMA_URL = f"{_RAW_HOST if _RAW_HOST.startswith(('http://', 'https://')) else f'http://{_RAW_HOST}'}/api/generate"
-_OBJ_ARRAY = {"type": "array", "items": {"type": "object"}}
+
+_STR = {"type": "string"}
+_STR_ARR = {"type": "array", "items": _STR}
+_OBJ_ARR = {"type": "array", "items": {"type": "object"}}
+FACET_TAGS = ["ANATOMY", "PHYSICS_BEHAVIOR", "SPECS_TOLERANCE", "FAILURE_MODES", "DIAGNOSTIC_TEST"]
 OUTPUT_SCHEMA = {
     "type": "object",
     "required": [
-        "primary_symptom", "applicability", "troubleshooting_tree",
+        "primary_symptom", "applicability", "component_facets", "troubleshooting_tree",
         "physical_relations_schematic", "learning_nodes",
         "requires_visual_inspection", "detected_conflicts",
     ],
     "properties": {
-        "primary_symptom": {"type": "object", "required": ["canonical_name", "clinical_description", "oem_alarm_code"], "properties": {"canonical_name": {"type": "string"}, "clinical_description": {"type": "string"}, "oem_alarm_code": {"type": ["object", "string", "null"]}}},
-        "applicability": {"type": "object", "required": ["system_types", "control_voltage", "refrigerant"], "properties": {"system_types": {"type": "array", "items": {"type": "string"}}, "control_voltage": {"type": ["string", "null"]}, "refrigerant": {"type": ["string", "null"]}}},
-        "troubleshooting_tree": _OBJ_ARRAY,
-        "physical_relations_schematic": _OBJ_ARRAY,
-        "learning_nodes": _OBJ_ARRAY,
-        "requires_visual_inspection": _OBJ_ARRAY,
-        "detected_conflicts": _OBJ_ARRAY,
+        "primary_symptom": {
+            "type": "object",
+            "required": ["canonical_name", "clinical_description", "oem_alarm_code"],
+            "properties": {"canonical_name": _STR, "clinical_description": _STR, "oem_alarm_code": {"type": ["object", "string", "null"]}},
+        },
+        "applicability": {
+            "type": "object",
+            "required": ["system_types", "control_voltage", "refrigerant"],
+            "properties": {"system_types": _STR_ARR, "control_voltage": {"type": ["string", "null"]}, "refrigerant": {"type": ["string", "null"]}},
+        },
+        "component_facets": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["canonical_name", "facet_tag", "fact_key", "fact_value", "traceability"],
+                "properties": {
+                    "canonical_name": _STR,
+                    "facet_tag": {"type": "string", "enum": FACET_TAGS},
+                    "fact_key": _STR,
+                    "fact_value": _STR,
+                    "traceability": _STR_ARR,
+                },
+            },
+        },
+        "troubleshooting_tree": _OBJ_ARR,
+        "physical_relations_schematic": _OBJ_ARR,
+        "learning_nodes": _OBJ_ARR,
+        "requires_visual_inspection": _OBJ_ARR,
+        "detected_conflicts": _OBJ_ARR,
     },
 }
 
@@ -39,9 +65,7 @@ from ingest_json import ingest_to_staging, validate_payload
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(
-        description="Consolidate raw video extractions into canonical HVAC JSON via local Ollama."
-    )
+    parser = argparse.ArgumentParser(description="Consolidate raw extractions into canonical HVAC JSON via local Ollama.")
     parser.add_argument("batch_id", help="Batch/source identifier (e.g., YT_BATCH_02)")
     parser.add_argument("raw_files", nargs="+", help="Paths to raw_extraction.json files")
     parser.add_argument("--model", default="qwen3:4b", help="Ollama model name (default: qwen3:4b)")
@@ -50,9 +74,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def load_extractions(paths: list[str]) -> tuple[list[dict], list[dict]]:
-    merged_transcript = []
-    merged_triggers = []
-
+    merged_transcript, merged_triggers = [], []
     for raw_path in paths:
         p = Path(raw_path)
         if not p.is_file():
@@ -71,15 +93,10 @@ def load_extractions(paths: list[str]) -> tuple[list[dict], list[dict]]:
         for trig in data.get("visual_triggers", []):
             ts = str(trig.get("timestamp", "00:00:00")).strip("[]")
             frame = trig.get("frame_path", "")
-            text = trig.get("text", "").strip()
-            reason = f"Deictic trigger in transcript: '{text}'"
+            reason = f"Deictic trigger in transcript: '{trig.get('text', '').strip()}'"
             if frame:
                 reason = f"{reason} (frame: {frame})"
-            merged_triggers.append({
-                "source": video_id,
-                "timestamp": ts,
-                "reason": reason,
-            })
+            merged_triggers.append({"source": video_id, "timestamp": ts, "reason": reason})
 
     return merged_transcript, merged_triggers
 
@@ -95,11 +112,10 @@ def call_ollama(model: str, system_prompt: str, user_prompt: str) -> dict:
     }
     if "qwen3" in model.lower():
         req_payload["think"] = False
-    body = json.dumps(req_payload).encode("utf-8")
 
     req = urllib.request.Request(
         OLLAMA_URL,
-        data=body,
+        data=json.dumps(req_payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
@@ -115,9 +131,7 @@ def call_ollama(model: str, system_prompt: str, user_prompt: str) -> dict:
                 if part.get("done"):
                     break
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as exc:
-        raise RuntimeError(
-            f"Ollama is unreachable at {OLLAMA_URL} ({exc}). Start it with: ollama serve"
-        ) from exc
+        raise RuntimeError(f"Ollama is unreachable at {OLLAMA_URL} ({exc}). Start it with: ollama serve") from exc
 
     raw_response = "".join(chunks).strip()
     if not raw_response:
@@ -127,11 +141,8 @@ def call_ollama(model: str, system_prompt: str, user_prompt: str) -> dict:
 
 def merge_visual_queue(payload: dict, input_triggers: list[dict]) -> None:
     existing = payload.get("requires_visual_inspection")
-    if not isinstance(existing, list):
-        existing = []
-
-    normalized = []
-    seen = set()
+    existing = existing if isinstance(existing, list) else []
+    normalized, seen = [], set()
     for item in existing:
         if isinstance(item, dict) and item.get("source") and item.get("timestamp") and item.get("reason"):
             ts = str(item["timestamp"]).strip("[]")
@@ -139,13 +150,11 @@ def merge_visual_queue(payload: dict, input_triggers: list[dict]) -> None:
             if key not in seen:
                 seen.add(key)
                 normalized.append({"source": str(item["source"]), "timestamp": ts, "reason": str(item["reason"])})
-
     for trig in input_triggers:
         key = (trig["source"], trig["timestamp"])
         if key not in seen:
             seen.add(key)
             normalized.append(trig)
-
     payload["requires_visual_inspection"] = normalized
 
 
@@ -156,18 +165,15 @@ def main() -> None:
 
     system_prompt = PROMPT_PATH.read_text(encoding="utf-8")
     transcript, input_triggers = load_extractions(args.raw_files)
-
-    payload_json = json.dumps({
-        "batch_id": args.batch_id,
-        "transcript_segments": transcript,
-        "visual_triggers": input_triggers,
-    }, ensure_ascii=False, separators=(",", ":"))
+    payload_json = json.dumps(
+        {"batch_id": args.batch_id, "transcript_segments": transcript, "visual_triggers": input_triggers},
+        ensure_ascii=False, separators=(",", ":"),
+    )
     user_prompt = (
         "Consolidate the following HVAC transcript data into the REQUIRED JSON SCHEMA "
-        "(top-level keys: primary_symptom, applicability, troubleshooting_tree, "
+        "(top-level keys: primary_symptom, applicability, component_facets, troubleshooting_tree, "
         "physical_relations_schematic, learning_nodes, requires_visual_inspection, detected_conflicts). "
-        "Do NOT echo transcript_segments or batch_id.\n\n"
-        f"{payload_json}"
+        f"Do NOT echo transcript_segments or batch_id.\n\n{payload_json}"
     )
 
     consolidated = call_ollama(args.model, system_prompt, user_prompt)

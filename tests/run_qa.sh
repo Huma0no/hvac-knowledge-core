@@ -59,6 +59,7 @@ check_http() {
 
 echo "=== 1. Line Count Checks ==="
 check_lines "pipeline/ingest_json.py" 200
+check_lines "pipeline/extract_video.py" 180
 check_lines "api/server.js" 150
 
 echo "=== 2. Starting API Server on Port 3001 ==="

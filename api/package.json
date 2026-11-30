@@ -1,0 +1,13 @@
+{
+  "name": "hvac-knowledge-core-api",
+  "version": "0.1.0",
+  "description": "Read-only local query API for HVAC Knowledge Core",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "express": "^4.21.2"
+  }
+}

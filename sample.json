@@ -1,0 +1,65 @@
+{
+  "primary_symptom": {
+    "canonical_name": "LowVoltageFuseBlown_24VAC_ShortCircuit",
+    "clinical_description": "24VAC control circuit fuse opens immediately upon power-up or thermostat call due to a low-voltage short circuit to common or chassis ground.",
+    "oem_alarm_code": null
+  },
+  "applicability": {
+    "system_types": [
+      "GasFurnace_SplitAC",
+      "HeatPump_SplitSystem"
+    ],
+    "control_voltage": "24VAC",
+    "refrigerant": null
+  },
+  "troubleshooting_tree": [
+    {
+      "step": 1,
+      "rule_type": "ConsensusPrimary",
+      "target_component": "ThermostatWiring",
+      "test_procedure": "Turn off line power, disconnect low-voltage thermostat and condenser control leads from the IntegratedControlModule terminals, and measure resistance between each control conductor (R, Y, W, G) and common (C) as well as chassis ground.",
+      "expected_threshold": "OL",
+      "failure_action": "Locate and repair pinched, abraded, or shorted low-voltage wiring between the indoor unit, thermostat, and outdoor condenser before replacing the LowVoltageFuse.",
+      "traceability": [
+        "YT_BATCH_01 [00:04:15]"
+      ]
+    },
+    {
+      "step": 2,
+      "rule_type": "ConsensusPrimary",
+      "target_component": "ContactorCoil",
+      "test_procedure": "With 24VAC control wires isolated from the outdoor condenser contactor, measure coil resistance across the ContactorCoil terminals using a multimeter.",
+      "expected_threshold": "10 - 21 Ohms",
+      "failure_action": "Replace the shorted or open ContactorCoil assembly if measured resistance falls outside specification.",
+      "traceability": [
+        "YT_BATCH_01 [00:06:10]"
+      ]
+    }
+  ],
+  "physical_relations_schematic": [
+    {
+      "relation_id": "REL_01",
+      "origin": "ContactorCoil",
+      "physical_event": "Direct or partial short circuit across the 24VAC ContactorCoil winding or connected field wiring lowers circuit impedance during a cooling call.",
+      "system_effect": "Overcurrent across the 24VAC transformer secondary melts the LowVoltageFuse on the IntegratedControlModule, de-energizing the control circuit.",
+      "traceability": [
+        "YT_BATCH_01 [00:06:10]"
+      ]
+    }
+  ],
+  "learning_nodes": [
+    {
+      "concept": "Isolating 24VAC Branches Before Replacing a Blown Fuse",
+      "technical_explanation": "Disconnecting the thermostat and condenser low-voltage branches lets a technician determine whether a 24VAC short resides inside the IntegratedControlModule, the field ThermostatWiring, or the outdoor ContactorCoil without repeatedly blowing replacement fuses.",
+      "exact_quote": "If the low-voltage fuse blows immediately on a cooling call, isolate the field wiring and check the contactor coil before replacing the fuse.",
+      "source_timestamp": "YT_BATCH_01 [00:08:33]"
+    }
+  ],
+  "requires_visual_inspection": [
+    {
+      "source": "YT_BATCH_01",
+      "timestamp": "00:08:33",
+      "reason": "Deictic reference ('right here on this terminal') without verbal component identification requires frame inspection."
+    }
+  ]
+}

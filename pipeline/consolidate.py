@@ -15,6 +15,24 @@ PROMPT_PATH = BASE_DIR / "pipeline" / "prompts" / "extractor_system_prompt.txt"
 ARTIFACTS_DIR = BASE_DIR / "pipeline" / "artifacts"
 _RAW_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 OLLAMA_URL = f"{_RAW_HOST if _RAW_HOST.startswith(('http://', 'https://')) else f'http://{_RAW_HOST}'}/api/generate"
+_OBJ_ARRAY = {"type": "array", "items": {"type": "object"}}
+OUTPUT_SCHEMA = {
+    "type": "object",
+    "required": [
+        "primary_symptom", "applicability", "troubleshooting_tree",
+        "physical_relations_schematic", "learning_nodes",
+        "requires_visual_inspection", "detected_conflicts",
+    ],
+    "properties": {
+        "primary_symptom": {"type": "object", "required": ["canonical_name", "clinical_description", "oem_alarm_code"], "properties": {"canonical_name": {"type": "string"}, "clinical_description": {"type": "string"}, "oem_alarm_code": {"type": ["object", "string", "null"]}}},
+        "applicability": {"type": "object", "required": ["system_types", "control_voltage", "refrigerant"], "properties": {"system_types": {"type": "array", "items": {"type": "string"}}, "control_voltage": {"type": ["string", "null"]}, "refrigerant": {"type": ["string", "null"]}}},
+        "troubleshooting_tree": _OBJ_ARRAY,
+        "physical_relations_schematic": _OBJ_ARRAY,
+        "learning_nodes": _OBJ_ARRAY,
+        "requires_visual_inspection": _OBJ_ARRAY,
+        "detected_conflicts": _OBJ_ARRAY,
+    },
+}
 
 sys.path.insert(0, str(BASE_DIR / "pipeline"))
 from ingest_json import ingest_to_staging, validate_payload
@@ -67,13 +85,17 @@ def load_extractions(paths: list[str]) -> tuple[list[dict], list[dict]]:
 
 
 def call_ollama(model: str, system_prompt: str, user_prompt: str) -> dict:
-    body = json.dumps({
+    req_payload = {
         "model": model,
         "system": system_prompt,
         "prompt": user_prompt,
-        "stream": False,
-        "format": "json",
-    }).encode("utf-8")
+        "stream": True,
+        "format": OUTPUT_SCHEMA,
+        "options": {"temperature": 0},
+    }
+    if "qwen3" in model.lower():
+        req_payload["think"] = False
+    body = json.dumps(req_payload).encode("utf-8")
 
     req = urllib.request.Request(
         OLLAMA_URL,
@@ -82,15 +104,22 @@ def call_ollama(model: str, system_prompt: str, user_prompt: str) -> dict:
         method="POST",
     )
 
+    chunks = []
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
-            envelope = json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(req, timeout=300) as resp:
+            for raw_line in resp:
+                if not raw_line.strip():
+                    continue
+                part = json.loads(raw_line.decode("utf-8"))
+                chunks.append(part.get("response", ""))
+                if part.get("done"):
+                    break
     except (urllib.error.URLError, urllib.error.HTTPError, TimeoutError, OSError) as exc:
         raise RuntimeError(
             f"Ollama is unreachable at {OLLAMA_URL} ({exc}). Start it with: ollama serve"
         ) from exc
 
-    raw_response = envelope.get("response", "").strip()
+    raw_response = "".join(chunks).strip()
     if not raw_response:
         raise ValueError("Ollama returned an empty response payload.")
     return json.loads(raw_response)
@@ -128,11 +157,18 @@ def main() -> None:
     system_prompt = PROMPT_PATH.read_text(encoding="utf-8")
     transcript, input_triggers = load_extractions(args.raw_files)
 
-    user_prompt = json.dumps({
+    payload_json = json.dumps({
         "batch_id": args.batch_id,
         "transcript_segments": transcript,
         "visual_triggers": input_triggers,
-    }, ensure_ascii=False, indent=2)
+    }, ensure_ascii=False, separators=(",", ":"))
+    user_prompt = (
+        "Consolidate the following HVAC transcript data into the REQUIRED JSON SCHEMA "
+        "(top-level keys: primary_symptom, applicability, troubleshooting_tree, "
+        "physical_relations_schematic, learning_nodes, requires_visual_inspection, detected_conflicts). "
+        "Do NOT echo transcript_segments or batch_id.\n\n"
+        f"{payload_json}"
+    )
 
     consolidated = call_ollama(args.model, system_prompt, user_prompt)
     merge_visual_queue(consolidated, input_triggers)

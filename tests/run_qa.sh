@@ -60,7 +60,15 @@ check_http() {
 echo "=== 1. Line Count Checks ==="
 check_lines "pipeline/ingest_json.py" 200
 check_lines "pipeline/extract_video.py" 180
+check_lines "pipeline/consolidate.py" 180
 check_lines "api/server.js" 150
+
+if python3 pipeline/consolidate.py --help >/dev/null 2>&1; then
+  echo "PASS: pipeline/consolidate.py --help exits 0"
+else
+  echo "FAIL: pipeline/consolidate.py --help failed"
+  FAILURES=$((FAILURES + 1))
+fi
 
 echo "=== 2. Starting API Server on Port 3001 ==="
 PORT=3001 node api/server.js >/tmp/hvac_qa_server.log 2>&1 &

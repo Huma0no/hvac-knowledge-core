@@ -3,7 +3,6 @@
 # Minimalist pipeline script adhering to AGENTS.md (< 180 lines, English-only).
 
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -138,7 +137,7 @@ def main() -> None:
                 visual_triggers.append({
                     "timestamp": item["timestamp"],
                     "text": item["text"],
-                    "frame_path": str(frame_path.relative_to(BASE_DIR)),
+                    "frame_path": frame_path.relative_to(BASE_DIR).as_posix(),
                 })
     finally:
         cleanup_media(artifact_dir)

@@ -85,6 +85,7 @@ echo "=== 3. Endpoint Assertions ==="
 check_http "GET /health" "http://127.0.0.1:3001/health" "200" '"core_db":true'
 check_http "GET /symptoms/LowVoltageFuseBlown_24VAC_ShortCircuit" "http://127.0.0.1:3001/symptoms/LowVoltageFuseBlown_24VAC_ShortCircuit" "200" "LowVoltageFuseBlown_24VAC_ShortCircuit"
 check_http "GET /symptoms/InvalidCode" "http://127.0.0.1:3001/symptoms/InvalidCode" "404" "Symptom not found"
+check_http "GET /components/Unknown" "http://127.0.0.1:3001/components/Unknown" "404" "Component not found"
 check_http "GET /search?q=LowVoltage" "http://127.0.0.1:3001/search?q=LowVoltage" "200" "LowVoltageFuseBlown_24VAC_ShortCircuit"
 check_http "GET /search?q=24V-AC" "http://127.0.0.1:3001/search?q=24V-AC" "200 400"
 check_http "GET /search?q= (empty)" "http://127.0.0.1:3001/search?q=" "400"

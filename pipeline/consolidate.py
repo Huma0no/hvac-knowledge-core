@@ -4,6 +4,7 @@
 
 import argparse
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
@@ -12,7 +13,8 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 PROMPT_PATH = BASE_DIR / "pipeline" / "prompts" / "extractor_system_prompt.txt"
 ARTIFACTS_DIR = BASE_DIR / "pipeline" / "artifacts"
-OLLAMA_URL = "http://localhost:11434/api/generate"
+_RAW_HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
+OLLAMA_URL = f"{_RAW_HOST if _RAW_HOST.startswith(('http://', 'https://')) else f'http://{_RAW_HOST}'}/api/generate"
 
 sys.path.insert(0, str(BASE_DIR / "pipeline"))
 from ingest_json import ingest_to_staging, validate_payload

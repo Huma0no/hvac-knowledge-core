@@ -30,6 +30,9 @@ CREATE TABLE IF NOT EXISTS diagnostic_steps (
     FOREIGN KEY (symptom_id) REFERENCES symptoms(id) ON DELETE CASCADE
 );
 
+CREATE UNIQUE INDEX IF NOT EXISTS idx_diagnostic_steps_unique
+    ON diagnostic_steps(symptom_id, target_component, step_order);
+
 -- 3. Causal Physical Relations (For Live Schematic & Simulation)
 -- [CUSTOM-OPERATIONAL-TERM]: Models computable cause-effect physics absent in static OEM ladder diagrams.
 CREATE TABLE IF NOT EXISTS physical_relations (
@@ -54,7 +57,29 @@ CREATE TABLE IF NOT EXISTS learning_nodes (
     FOREIGN KEY (symptom_id) REFERENCES symptoms(id) ON DELETE SET NULL
 );
 
--- 5. Fast Full-Text Search Index (Offline Field Lookup)
+-- 5. Canonical Component Knowledge Graph & Facets
+CREATE TABLE IF NOT EXISTS components (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    canonical_name TEXT NOT NULL UNIQUE,      -- Canonical PascalCase: e.g., Contactor, TXV, EvaporatorCoil
+    category TEXT,
+    summary TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS component_facets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    component_id INTEGER NOT NULL,
+    facet_tag TEXT NOT NULL CHECK (facet_tag IN (
+        'ANATOMY', 'SPECS_TOLERANCE', 'PHYSICS_BEHAVIOR', 'FAILURE_MODES', 'DIAGNOSTIC_TEST'
+    )),
+    fact_key TEXT NOT NULL,
+    fact_value TEXT NOT NULL,
+    traceability_json TEXT NOT NULL,
+    UNIQUE(component_id, facet_tag, fact_key),
+    FOREIGN KEY (component_id) REFERENCES components(id) ON DELETE CASCADE
+);
+
+-- 6. Fast Full-Text Search Index (Offline Field Lookup)
 CREATE VIRTUAL TABLE IF NOT EXISTS core_search_fts USING fts5(
     entity_type,
     canonical_key,
